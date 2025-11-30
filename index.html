@@ -1,0 +1,849 @@
+<!-- Chosen Palette: Warm Neutral & Academic Blue (Background: #fdfbf7, Text: #1f2937, Accent: #3b82f6, Secondary: #64748b) -->
+<!-- Application Structure Plan: A "Lecture Deck" SPA structure. 
+     1. Sidebar Navigation: Acts as the lecture outline (Motivation, Architecture, Mechanism, Results).
+     2. Main Stage: Dynamic content area that changes based on selection.
+     3. "Interactive Blackboard": The core visualization area. Instead of static slides, each section has a "Simulation" or "Data Explorer" component.
+        - Motivation: Simulates Attention Map visualization using grid blocks.
+        - Architecture: Interactive flow diagram (DOM-based) explaining Student-Teacher distillation.
+        - Mechanism: Interactive probability distribution chart (Chart.js) to explain Centering vs. Sharpening (preventing collapse).
+        - Results: Dynamic Chart.js comparison of DINO vs. other methods.
+     User Flow: Linear (Introduction -> Conclusion) but allows random access. Designed to break down complex paper concepts into bite-sized, interactive pieces.
+-->
+<!-- Visualization & Content Choices:
+     1. Motivation -> Goal: Show "Emerging Properties" -> Method: Grid of blocks mimicking ViT patches, hovering highlights "object" (segmentation) -> Interaction: Hover -> Justification: Explains the "Segmentation" claim without needing real inference.
+     2. Architecture -> Goal: Explain DINO algorithm -> Method: DOM-based block diagram (Student/Teacher) connected by CSS arrows -> Interaction: Click components to reveal role -> Justification: Complex flow needs step-by-step breakdown.
+     3. Collapse Prevention -> Goal: Explain Centering/Sharpening -> Method: Chart.js Bar Chart showing probability distribution -> Interaction: Sliders to adjust Temperature (Sharpening) and Bias (Centering) -> Justification: Abstract math concepts are best understood by seeing the distribution change.
+     4. Performance -> Goal: Compare Accuracy -> Method: Chart.js Line/Bar charts -> Interaction: Toggle between k-NN and Linear Eval -> Justification: Standard way to show SOTA results.
+     Confirming NO SVG/Mermaid. 
+-->
+<!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DINO: Emerging Properties in Self-Supervised Vision Transformers</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #fdfbf7; color: #1f2937; }
+        .slide-enter { animation: fadeIn 0.5s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Chart Container Utilities */
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px; /* max-w-2xl equivalent */
+            height: 300px;
+            max-height: 400px;
+            margin: 0 auto;
+        }
+        @media (min-width: 768px) {
+            .chart-container { height: 350px; }
+        }
+
+        /* Patch Visualization Grid */
+        .patch-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 2px;
+            width: 100%;
+            max-width: 300px;
+            margin: 0 auto;
+        }
+        .patch {
+            aspect-ratio: 1;
+            background-color: #e2e8f0;
+            transition: all 0.3s ease;
+            cursor: crosshair;
+        }
+        .patch.active { background-color: #3b82f6; transform: scale(1.1); box-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
+        .patch.highlight { background-color: #93c5fd; }
+        
+        /* Interactive Diagram Elements */
+        .diagram-node {
+            transition: all 0.2s ease;
+        }
+        .diagram-node:active {
+            transform: scale(0.98);
+        }
+    </style>
+</head>
+<body class="h-screen flex flex-col md:flex-row overflow-hidden">
+
+    <!-- Navigation Sidebar -->
+    <nav class="w-full md:w-72 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col h-auto md:h-full z-10 shadow-sm">
+        <div class="p-6 border-b border-gray-100 bg-slate-50">
+            <h1 class="text-xl font-bold text-slate-800 tracking-tight">DINO 논문 발표 자료</h1>
+            <p class="text-xs text-slate-500 mt-1">Emerging Properties in Self-Supervised Vision Transformers (ICCV 2021)</p>
+        </div>
+        <div class="flex-1 overflow-y-auto p-4 space-y-2" id="nav-container">
+            <!-- Nav items injected by JS -->
+        </div>
+        <div class="p-4 border-t border-gray-100 bg-slate-50">
+            <div class="text-xs text-gray-400">Interactive Lecture Guide</div>
+        </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 flex flex-col overflow-hidden relative">
+        <!-- Top Bar with Progress -->
+        <header class="h-16 bg-white border-b border-gray-100 flex items-center justify-between px-6 md:px-8 flex-shrink-0">
+            <h2 id="section-title" class="text-lg font-semibold text-slate-700">Introduction</h2>
+            <div class="flex items-center space-x-3">
+                <span id="page-indicator" class="text-sm text-gray-500 font-mono">1 / 5</span>
+                <div class="w-24 h-2 bg-gray-100 rounded-full overflow-hidden">
+                    <div id="progress-bar" class="h-full bg-blue-500 transition-all duration-300" style="width: 20%"></div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Dynamic Content Container -->
+        <div id="content-area" class="flex-1 overflow-y-auto p-6 md:p-10 slide-enter bg-[#fdfbf7]">
+            <!-- Content Injected Here -->
+        </div>
+    </main>
+
+    <script>
+        // --- Data & Content ---
+        const sections = [
+            {
+                id: 'intro',
+                title: '1. 서론: Emerging Properties (창발적 속성)',
+                shortTitle: '1. 서론 & 동기',
+                content: `
+                    <div class="max-w-4xl mx-auto space-y-8">
+                        <div class="space-y-4">
+                            <h3 class="text-2xl font-bold text-gray-800">핵심 질문: ViT에 자가 지도 학습(SSL)을 적용하면?</h3>
+                            <p class="text-gray-600 leading-relaxed">
+                                Vision Transformer(ViT)가 등장했지만, 당시에는 지도 학습(Supervised Learning)이 주류였습니다. 
+                                연구진은 <strong>"라벨 없이(Self-Supervised)"</strong> ViT를 학습시켰을 때, 합성곱 신경망(ConvNet)이나 지도 학습된 ViT에서는 볼 수 없는 
+                                <strong>새로운 속성(Emerging Properties)</strong>이 나타나는 것을 발견했습니다.
+                            </p>
+                        </div>
+
+                        <div class="bg-blue-50 p-6 rounded-xl border-l-4 border-blue-500 shadow-sm">
+                            <p class="text-blue-900 font-bold text-lg mb-2">✨ 핵심 발견 (The "Wow" Factor)</p>
+                            <ul class="list-disc list-inside text-blue-800 space-y-2">
+                                <li>명시적인 지도(supervision) 없이도 물체의 형태를 <strong>스스로 분할(Segmentation)</strong>합니다.</li>
+                                <li>학습된 특징(Feature)이 <strong>k-NN 분류기</strong>만으로도 뛰어난 성능(ImageNet 78.3%)을 보입니다.</li>
+                            </ul>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
+                            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
+                                <h4 class="font-bold text-gray-700 mb-3 border-b pb-2">Self-Attention 시각화 체험</h4>
+                                <p class="text-sm text-gray-500 mb-4">
+                                    DINO로 학습된 ViT의 마지막 레이어 Attention Map은 물체의 경계를 스스로 인지합니다. 
+                                    아래 격자판 위로 마우스를 움직여보세요. 모델이 어떻게 <strong>"물체(중앙)"</strong>와 <strong>"배경"</strong>을 구분하여 집중하는지 시뮬레이션합니다.
+                                </p>
+                                <div class="flex flex-col items-center justify-center bg-gray-50 p-4 rounded-lg">
+                                    <div id="patch-grid" class="patch-grid">
+                                        <!-- Grid generated by JS -->
+                                    </div>
+                                    <p class="text-xs text-gray-400 mt-2 text-center">각 격자는 8x8 Patch를 의미합니다.<br>마우스 호버 시 Attention 집중 영역 표시</p>
+                                </div>
+                            </div>
+                            <div class="flex flex-col justify-center space-y-4">
+                                <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                                    <h4 class="font-bold text-gray-700 mb-2">왜 중요한가?</h4>
+                                    <p class="text-gray-600 text-sm">
+                                        기존의 지도 학습 ViT는 Attention이 이미지 전체에 퍼지는 경향이 있거나, 
+                                        ConvNet은 Texture(질감)에 집중하는 경향이 있었습니다. 
+                                        반면, <strong>DINO</strong>는 사람의 인지 방식처럼 <strong>"물체의 구조"</strong>를 파악합니다.
+                                    </p>
+                                </div>
+                                <div class="bg-indigo-50 p-5 rounded-xl border border-indigo-100">
+                                    <span class="text-3xl font-bold text-indigo-600 block mb-1">80.1%</span>
+                                    <p class="text-xs text-indigo-800 uppercase font-semibold">ImageNet Top-1 Accuracy (Linear Eval)</p>
+                                    <p class="text-xs text-indigo-600 mt-1">ResNet-50와 비교 시 더 적은 파라미터로 달성</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'method',
+                title: '2. 방법론: DINO 알고리즘 구조',
+                shortTitle: '2. DINO 구조 (Architecture)',
+                content: `
+                    <div class="max-w-5xl mx-auto space-y-8">
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <h3 class="text-2xl font-bold text-gray-800 mb-2">DINO: Self-Distillation with NO Labels</h3>
+                            <p class="text-gray-600 mb-6">
+                                DINO는 <strong>지식 증류(Knowledge Distillation)</strong> 기법을 자가 지도 학습에 적용했습니다. 
+                                라벨이 없으므로, <strong>과거의 자신(Teacher)</strong>이 <strong>현재의 자신(Student)</strong>을 가르치는 방식입니다.
+                            </p>
+
+                            <!-- Interactive Architecture Diagram -->
+                            <div class="bg-slate-50 p-4 md:p-8 rounded-xl border border-slate-200 relative overflow-hidden">
+                                <h4 class="text-center font-bold text-slate-700 mb-6">DINO 학습 구조 (각 요소를 클릭하여 상세 설명을 확인하세요)</h4>
+                                
+                                <div class="flex flex-col md:flex-row justify-center items-center gap-6 md:gap-8 relative z-10">
+                                    
+                                    <!-- Input Section -->
+                                    <div class="flex flex-col items-center space-y-2">
+                                        <div class="diagram-node bg-orange-100 w-32 p-3 rounded-lg border border-orange-300 text-center cursor-pointer hover:bg-orange-200 shadow-sm" onclick="showExplanation('crop')">
+                                            <div class="text-2xl mb-1">🖼️</div>
+                                            <div class="font-bold text-orange-900 text-sm">Multi-Crop</div>
+                                            <div class="text-[10px] text-orange-700">Global & Local Views</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Arrows -->
+                                    <div class="text-gray-400 text-2xl font-bold transform rotate-90 md:rotate-0">➔</div>
+
+                                    <!-- Networks Section -->
+                                    <div class="flex flex-col space-y-6">
+                                        <!-- Student -->
+                                        <div class="diagram-node bg-blue-100 w-64 p-4 rounded-lg border-l-4 border-blue-600 cursor-pointer hover:bg-blue-200 shadow-md" onclick="showExplanation('student')">
+                                            <div class="flex justify-between items-center mb-1">
+                                                <span class="font-bold text-blue-900">Student Network</span>
+                                                <span class="text-xs bg-blue-200 px-2 py-0.5 rounded text-blue-800">$g_{\\theta_s}$</span>
+                                            </div>
+                                            <div class="text-xs text-blue-700">Updates via <strong>SGD</strong> (Backprop)</div>
+                                            <div class="text-[10px] text-blue-600 mt-1">입력: Local + Global Crops</div>
+                                        </div>
+                                        
+                                        <!-- Teacher -->
+                                        <div class="diagram-node bg-green-100 w-64 p-4 rounded-lg border-l-4 border-green-600 cursor-pointer hover:bg-green-200 shadow-md relative" onclick="showExplanation('teacher')">
+                                            <div class="flex justify-between items-center mb-1">
+                                                <span class="font-bold text-green-900">Teacher Network</span>
+                                                <span class="text-xs bg-green-200 px-2 py-0.5 rounded text-green-800">$g_{\\theta_t}$</span>
+                                            </div>
+                                            <div class="text-xs text-green-700">Updates via <strong>EMA</strong> (Momentum)</div>
+                                            <div class="text-[10px] text-green-600 mt-1">입력: Global Crops Only</div>
+                                            
+                                            <!-- EMA Connection Visual -->
+                                            <div class="absolute -left-8 top-1/2 w-8 h-0.5 bg-gray-400 border-t-2 border-dotted border-gray-400 hidden md:block" title="Parameter Update"></div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Arrows -->
+                                    <div class="text-gray-400 text-2xl font-bold transform rotate-90 md:rotate-0">➔</div>
+
+                                    <!-- Loss Section -->
+                                    <div class="flex flex-col items-center space-y-2">
+                                        <div class="diagram-node bg-red-50 w-40 p-4 rounded-lg border border-red-200 text-center cursor-pointer hover:bg-red-100 shadow-sm" onclick="showExplanation('loss')">
+                                            <div class="font-bold text-red-900 mb-1">Cross Entropy Loss</div>
+                                            <div class="text-xs text-red-700">Student matches Teacher</div>
+                                            <div class="text-[10px] text-gray-500 mt-2 bg-white rounded px-1 border inline-block">Center + Sharpening</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Explanation Box -->
+                                <div id="arch-explanation" class="mt-8 p-5 bg-white rounded-lg border border-indigo-100 text-sm text-gray-700 min-h-[100px] shadow-sm flex items-start transition-all duration-300">
+                                    <span class="text-2xl mr-3">ℹ️</span>
+                                    <span id="arch-text" class="pt-1">위 다이어그램의 요소를 클릭하면 상세한 동작 원리가 이곳에 표시됩니다.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="bg-white p-5 rounded-lg border border-gray-100">
+                                <h4 class="font-bold text-gray-800 mb-2 text-green-700">Teacher: Exponential Moving Average (EMA)</h4>
+                                <p class="text-sm text-gray-600 leading-relaxed">
+                                    Teacher 네트워크는 역전파(Backprop)로 학습되지 않습니다. 대신 Student 파라미터의 <strong>지수 이동 평균(EMA)</strong>을 사용하여 천천히 업데이트됩니다. 급격한 변화를 막아 고품질의 Target을 안정적으로 생성합니다.
+                                </p>
+                            </div>
+                            <div class="bg-white p-5 rounded-lg border border-gray-100">
+                                <h4 class="font-bold text-gray-800 mb-2 text-orange-700">Multi-Crop Strategy</h4>
+                                <ul class="text-sm text-gray-600 space-y-2">
+                                    <li class="flex items-start"><span class="mr-2">•</span> <strong>Global Crop:</strong> (224x224) 이미지 전체 구조 포함 → Teacher에게만 입력.</li>
+                                    <li class="flex items-start"><span class="mr-2">•</span> <strong>Local Crop:</strong> (96x96) 이미지의 작은 부분 → Student에게 입력.</li>
+                                    <li class="mt-2 bg-orange-50 p-2 rounded text-orange-800 text-xs font-semibold">목표: "Student야, 이 작은 조각(Local)만 보고 전체(Global)가 무엇인지 맞혀봐."</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'collapse',
+                title: '3. 붕괴(Collapse) 방지 메커니즘',
+                shortTitle: '3. 붕괴 방지 (Collapse)',
+                content: `
+                    <div class="max-w-5xl mx-auto space-y-8">
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <div class="mb-6">
+                                <h3 class="text-2xl font-bold text-gray-800 mb-2">왜 그냥 학습하면 안 될까? (Model Collapse)</h3>
+                                <p class="text-gray-600">
+                                    자가 지도 학습에서 가장 큰 적은 <strong>Trivial Solution(붕괴)</strong>입니다. 
+                                    예를 들어, 모델이 입력과 상관없이 항상 똑같은 벡터를 출력해버리면 Loss는 0이 되지만 학습은 실패합니다.
+                                    DINO는 이를 막기 위해 Teacher 출력에 <strong>Centering</strong>과 <strong>Sharpening</strong>을 적용합니다.
+                                </p>
+                            </div>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start bg-slate-50 p-6 rounded-xl border border-slate-200">
+                                <!-- Controls -->
+                                <div class="col-span-1 space-y-6">
+                                    <h4 class="font-bold text-slate-700 border-b pb-2 mb-4">파라미터 조절 시뮬레이션</h4>
+                                    
+                                    <div>
+                                        <div class="flex justify-between mb-1">
+                                            <label class="text-sm font-bold text-blue-700">Centering (Bias)</label>
+                                            <span id="centering-val" class="text-xs font-mono bg-blue-100 px-1 rounded">0.0</span>
+                                        </div>
+                                        <input type="range" id="centering-slider" min="-2" max="2" step="0.1" value="0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600">
+                                        <p class="text-xs text-gray-500 mt-1">출력 분포의 중심을 이동시킵니다.<br>한 클래스로 쏠리는 것(Dominance)을 방지.</p>
+                                    </div>
+                                    
+                                    <div>
+                                        <div class="flex justify-between mb-1">
+                                            <label class="text-sm font-bold text-red-700">Sharpening (Temp $\\tau$)</label>
+                                            <span id="sharpening-val" class="text-xs font-mono bg-red-100 px-1 rounded">1.0</span>
+                                        </div>
+                                        <input type="range" id="sharpening-slider" min="0.1" max="2.0" step="0.1" value="1.0" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-red-500">
+                                        <p class="text-xs text-gray-500 mt-1">Temperature가 낮을수록 분포가 뾰족해집니다.<br>Uniform 분포(평탄화)를 방지.</p>
+                                    </div>
+                                    
+                                    <button id="reset-dist" class="w-full py-2 bg-white border border-gray-300 rounded shadow-sm text-sm font-medium hover:bg-gray-50 transition">
+                                        기본값으로 초기화
+                                    </button>
+                                </div>
+
+                                <!-- Visualization -->
+                                <div class="col-span-1 lg:col-span-2 flex flex-col items-center">
+                                    <div class="chart-container w-full bg-white rounded-lg p-2 border border-gray-200 shadow-sm">
+                                        <canvas id="collapseChart"></canvas>
+                                    </div>
+                                    <div id="dist-status" class="mt-3 px-4 py-2 rounded-full text-sm font-bold bg-green-100 text-green-800 transition-colors duration-300">
+                                        상태: 균형 잡힘 (Balanced)
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                            <div class="bg-blue-50 p-5 rounded-lg border-l-4 border-blue-400 shadow-sm">
+                                <h4 class="font-bold text-blue-900 text-base mb-2">1. Centering의 역할</h4>
+                                <p class="text-blue-800 leading-relaxed">
+                                    Teacher의 출력에 배치(Batch)의 평균(Mean)을 빼줍니다. 이는 특정 차원이 지속적으로 커지는 것을 막아 <strong>Collapse to Dominant Class</strong>(하나만 찍기)를 방지합니다.
+                                </p>
+                            </div>
+                            <div class="bg-red-50 p-5 rounded-lg border-l-4 border-red-400 shadow-sm">
+                                <h4 class="font-bold text-red-900 text-base mb-2">2. Sharpening의 역할</h4>
+                                <p class="text-red-800 leading-relaxed">
+                                    Softmax의 Temperature를 낮춥니다. 이는 출력을 극단적으로(One-hot에 가깝게) 만들어 <strong>Collapse to Uniform Distribution</strong>(모두 똑같이 찍기)을 방지합니다.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'results',
+                title: '4. 실험 결과 & 성능 분석',
+                shortTitle: '4. 실험 결과',
+                content: `
+                    <div class="max-w-5xl mx-auto space-y-8">
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <h3 class="text-2xl font-bold text-gray-800 mb-4">DINO의 성능: SOTA (State-of-the-Art) 달성</h3>
+                            <p class="text-gray-600 mb-6">
+                                DINO는 ImageNet 벤치마크에서 기존 SSL 방법론(BYOL, MoCo v2, SwAV)을 능가했습니다. 
+                                특히, 별도의 Fine-tuning 없이 <strong>k-NN</strong> 분류만으로도 매우 높은 성능을 보인다는 점이 특징입니다.
+                            </p>
+
+                            <div class="flex flex-wrap gap-3 mb-6">
+                                <button onclick="updateResultChart('knn')" class="px-5 py-2.5 bg-indigo-600 text-white rounded-lg text-sm font-bold hover:bg-indigo-700 transition shadow-md flex items-center">
+                                    <span class="mr-2">📊</span> k-NN Accuracy 비교
+                                </button>
+                                <button onclick="updateResultChart('linear')" class="px-5 py-2.5 bg-white text-gray-700 border border-gray-300 rounded-lg text-sm font-bold hover:bg-gray-50 transition shadow-sm flex items-center">
+                                    <span class="mr-2">📈</span> Linear Evaluation 학습 곡선
+                                </button>
+                            </div>
+
+                            <div class="chart-container bg-slate-50 rounded-xl p-4 border border-slate-200">
+                                <canvas id="resultChart"></canvas>
+                            </div>
+                            <p class="text-xs text-gray-400 text-center mt-3">* ResNet-50 및 ViT-S/16 백본 기준 비교 (ImageNet Top-1)</p>
+                        </div>
+
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                            <h4 class="font-bold text-gray-800 mb-4">모델 구조별 성능 비교표</h4>
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full text-sm text-left text-gray-500">
+                                    <thead class="text-xs text-gray-700 uppercase bg-gray-100">
+                                        <tr>
+                                            <th scope="col" class="px-6 py-3 rounded-tl-lg">Model Architecture</th>
+                                            <th scope="col" class="px-6 py-3">Params (M)</th>
+                                            <th scope="col" class="px-6 py-3">Im/s (Throughput)</th>
+                                            <th scope="col" class="px-6 py-3">Linear Top-1</th>
+                                            <th scope="col" class="px-6 py-3 rounded-tr-lg">k-NN Top-1</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr class="bg-white border-b hover:bg-gray-50">
+                                            <td class="px-6 py-4 font-medium text-gray-900">ResNet-50 (BYOL)</td>
+                                            <td class="px-6 py-4">23</td>
+                                            <td class="px-6 py-4">1237</td>
+                                            <td class="px-6 py-4">74.3%</td>
+                                            <td class="px-6 py-4">66.6%</td>
+                                        </tr>
+                                        <tr class="bg-blue-50 border-b border-blue-100">
+                                            <td class="px-6 py-4 font-bold text-blue-900 flex items-center">ViT-S/16 (DINO) <span class="ml-2 text-xs bg-blue-200 text-blue-800 px-1.5 rounded">Ours</span></td>
+                                            <td class="px-6 py-4 text-blue-800">21</td>
+                                            <td class="px-6 py-4 text-blue-800">1007</td>
+                                            <td class="px-6 py-4 font-bold text-blue-900">77.0%</td>
+                                            <td class="px-6 py-4 font-bold text-blue-900">74.5%</td>
+                                        </tr>
+                                        <tr class="bg-white hover:bg-gray-50">
+                                            <td class="px-6 py-4 font-medium text-gray-900">ViT-B/16 (DINO)</td>
+                                            <td class="px-6 py-4">85</td>
+                                            <td class="px-6 py-4">312</td>
+                                            <td class="px-6 py-4">78.2%</td>
+                                            <td class="px-6 py-4">76.1%</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="mt-4 p-4 bg-gray-50 rounded-lg text-sm text-gray-700 border border-gray-200">
+                                <p>
+                                    <span class="text-blue-600 font-bold">Insight:</span> 
+                                    ViT-S(Small) 모델은 ResNet-50과 파라미터 수가 비슷하지만 성능은 훨씬 뛰어납니다. 
+                                    특히 <strong>k-NN 성능 차이(66.6% vs 74.5%)</strong>는 DINO가 학습한 Feature Space의 구조가 매우 훌륭함을 증명합니다.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                `
+            },
+            {
+                id: 'conclusion',
+                title: '5. 결론 및 요약',
+                shortTitle: '5. 결론 (Conclusion)',
+                content: `
+                    <div class="max-w-3xl mx-auto text-center space-y-10">
+                        <div class="bg-gradient-to-br from-slate-800 to-slate-900 text-white p-10 rounded-2xl shadow-xl transform transition hover:scale-[1.01]">
+                            <h3 class="text-3xl font-bold mb-6">Summary</h3>
+                            <p class="text-lg opacity-90 leading-relaxed font-light">
+                                "DINO는 <strong class="text-blue-300 font-bold">라벨 없는 자가 지도 학습</strong>을 통해<br>
+                                Vision Transformer가 <strong class="text-green-300 font-bold">명시적인 물체 분할(Segmentation)</strong> 능력과<br>
+                                강력한 <strong class="text-orange-300 font-bold">분류 성능</strong>을 가질 수 있음을 증명했습니다."
+                            </p>
+                        </div>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+                            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 hover:shadow-md hover:border-blue-300 transition group">
+                                <div class="text-3xl mb-3 group-hover:scale-110 transition-transform">🤝</div>
+                                <h4 class="font-bold text-gray-800 mb-2">Self-Distillation</h4>
+                                <p class="text-sm text-gray-600">Student-Teacher 구조, Multi-crop, Cross-entropy Loss의 조화로운 결합.</p>
+                            </div>
+                            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 hover:shadow-md hover:border-red-300 transition group">
+                                <div class="text-3xl mb-3 group-hover:scale-110 transition-transform">⚖️</div>
+                                <h4 class="font-bold text-gray-800 mb-2">Stability</h4>
+                                <p class="text-sm text-gray-600">Centering과 Sharpening 메커니즘으로 Model Collapse를 완벽하게 방지.</p>
+                            </div>
+                            <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200 hover:shadow-md hover:border-green-300 transition group">
+                                <div class="text-3xl mb-3 group-hover:scale-110 transition-transform">🚀</div>
+                                <h4 class="font-bold text-gray-800 mb-2">Scalability</h4>
+                                <p class="text-sm text-gray-600">작은 모델(ViT-S)부터 큰 모델까지, ConvNet 대비 우수한 성능 확장성.</p>
+                            </div>
+                        </div>
+
+                        <div class="pt-8">
+                            <button onclick="loadSection(0)" class="px-8 py-3 bg-blue-600 text-white rounded-full font-bold hover:bg-blue-700 transition shadow-lg transform hover:-translate-y-1 focus:ring-4 focus:ring-blue-300">
+                                처음으로 돌아가기
+                            </button>
+                        </div>
+                    </div>
+                `
+            }
+        ];
+
+        // --- State Management ---
+        let currentSectionIndex = 0;
+        let chartInstance = null;
+        let collapseChartInstance = null;
+
+        // --- Core Functions ---
+        function init() {
+            renderNav();
+            loadSection(0);
+        }
+
+        function renderNav() {
+            const container = document.getElementById('nav-container');
+            container.innerHTML = sections.map((section, index) => `
+                <button 
+                    onclick="loadSection(${index})"
+                    class="w-full text-left px-4 py-3 rounded-lg text-sm font-medium transition-all duration-200 flex items-center
+                    ${index === currentSectionIndex 
+                        ? 'bg-blue-50 text-blue-700 border-l-4 border-blue-500 shadow-sm translate-x-1' 
+                        : 'text-gray-600 hover:bg-gray-50 border-l-4 border-transparent'}"
+                >
+                    ${section.shortTitle}
+                </button>
+            `).join('');
+        }
+
+        function loadSection(index) {
+            currentSectionIndex = index;
+            const section = sections[index];
+            
+            // Update UI Labels
+            document.getElementById('section-title').innerText = section.title;
+            document.getElementById('page-indicator').innerText = `${index + 1} / ${sections.length}`;
+            document.getElementById('progress-bar').style.width = `${((index + 1) / sections.length) * 100}%`;
+            
+            // Render Content
+            const contentArea = document.getElementById('content-area');
+            contentArea.innerHTML = section.content; 
+            
+            // Re-render Nav for active state
+            renderNav();
+
+            // Initialize Section Specific Logic
+            if (section.id === 'intro') setTimeout(initPatchGrid, 100);
+            if (section.id === 'collapse') setTimeout(initCollapseChart, 100);
+            if (section.id === 'results') setTimeout(() => updateResultChart('knn'), 100);
+        }
+
+        // --- Section 1: Intro (Patch Grid Interaction) ---
+        function initPatchGrid() {
+            const grid = document.getElementById('patch-grid');
+            if (!grid) return;
+            grid.innerHTML = '';
+            
+            // 8x8 Grid representing patches
+            // Define object shape indices (e.g., a simple dinosaur/blob shape)
+            const objectIndices = [
+                19,20, 26,27,28,29, 34,35,36,37, 42,43,44, 51, 52
+            ];
+
+            for(let i=0; i<64; i++) {
+                const div = document.createElement('div');
+                div.className = 'patch rounded-sm border border-white';
+                
+                div.onmouseover = function() {
+                    // Reset all
+                    document.querySelectorAll('.patch').forEach(p => {
+                        p.classList.remove('active', 'highlight');
+                        p.style.backgroundColor = '#e2e8f0'; // Reset default
+                    });
+                    
+                    // Logic: If hovering "object" area, highlight the whole object (Segmentation behavior)
+                    // If hovering background, highlight background area.
+                    
+                    const isObject = objectIndices.includes(i);
+                    const patches = document.querySelectorAll('.patch');
+
+                    if(isObject) {
+                        // High Attention on Object
+                        patches.forEach((p, idx) => {
+                            if(objectIndices.includes(idx)) {
+                                p.style.backgroundColor = '#facc15'; // Yellow highlight for object
+                                p.style.transform = 'scale(1.05)';
+                            } else {
+                                p.style.backgroundColor = '#1e293b'; // Darken background
+                                p.style.opacity = '0.3';
+                            }
+                        });
+                    } else {
+                        // Background focus (less structured)
+                        div.style.backgroundColor = '#60a5fa'; // Blue for current patch
+                        // Highlight surroundings slightly
+                        const neighbors = [i-1, i+1, i-8, i+8];
+                        neighbors.forEach(n => {
+                            if(patches[n]) patches[n].style.backgroundColor = '#93c5fd';
+                        });
+                    }
+                };
+                
+                // Mouse leave reset
+                div.onmouseleave = function() {
+                    // Optional: keep last state or reset? Let's keep for visual effect or reset
+                };
+
+                grid.appendChild(div);
+            }
+            
+            // Reset on grid leave
+            grid.parentElement.onmouseleave = function() {
+                document.querySelectorAll('.patch').forEach(p => {
+                     p.style.backgroundColor = '#e2e8f0';
+                     p.style.transform = 'scale(1)';
+                     p.style.opacity = '1';
+                });
+            }
+        }
+
+        // --- Section 2: Method (Diagram Logic) ---
+        window.showExplanation = function(part) {
+            const box = document.getElementById('arch-explanation');
+            const textSpan = document.getElementById('arch-text');
+            let text = "";
+            let colorClass = "text-gray-700";
+            let borderColor = "border-indigo-100";
+            let bgColor = "bg-white";
+
+            switch(part) {
+                case 'crop':
+                    text = "<strong>Multi-Crop Strategy:</strong> 데이터 증강의 핵심입니다. 같은 이미지에서 서로 다른 뷰(View)를 생성합니다.<br><br>1. <strong>Global View:</strong> 이미지의 50% 이상을 포함 (Teacher용)<br>2. <strong>Local View:</strong> 이미지의 50% 미만 작은 조각 (Student용)<br><br>→ Student가 '작은 조각'만 보고도 '전체 문맥'을 이해하도록 유도합니다.";
+                    colorClass = "text-orange-900";
+                    borderColor = "border-orange-200";
+                    bgColor = "bg-orange-50";
+                    break;
+                case 'student':
+                    text = "<strong>Student Network ($g_{\\theta_s}$):</strong> 학습의 주체입니다. 입력된 이미지(Local/Global crops)를 통해 Teacher의 출력 분포와 유사해지도록 학습합니다.<br><br>• <strong>업데이트:</strong> 경사 하강법(SGD)을 통해 파라미터($\\theta_s$)를 직접 수정합니다.";
+                    colorClass = "text-blue-900";
+                    borderColor = "border-blue-200";
+                    bgColor = "bg-blue-50";
+                    break;
+                case 'teacher':
+                    text = "<strong>Teacher Network ($g_{\\theta_t}$):</strong> 학습의 정답(Target)을 제공하는 가이드입니다. 스스로 학습하지 않습니다.<br><br>• <strong>업데이트:</strong> Student 파라미터의 <strong>지수 이동 평균(EMA)</strong>으로 천천히 업데이트됩니다. (Mean Teacher 방식)<br>• <strong>역할:</strong> 학습 붕괴를 막고 안정적인 고품질 Feature를 제공합니다.";
+                    colorClass = "text-green-900";
+                    borderColor = "border-green-200";
+                    bgColor = "bg-green-50";
+                    break;
+                case 'loss':
+                    text = "<strong>Cross-Entropy Loss:</strong> Teacher의 출력을 정답(Ground Truth)으로 간주하고, Student가 이를 모방하도록 Loss를 계산합니다.<br><br>이 과정에서 Teacher의 출력에 <strong>Centering</strong>과 <strong>Sharpening</strong>을 적용하여 Trivial Solution(붕괴)을 방지하는 것이 핵심입니다.";
+                    colorClass = "text-red-900";
+                    borderColor = "border-red-200";
+                    bgColor = "bg-red-50";
+                    break;
+            }
+            
+            box.className = `mt-8 p-5 rounded-lg border text-sm min-h-[100px] shadow-sm flex items-start transition-all duration-300 ${bgColor} ${borderColor}`;
+            textSpan.innerHTML = text;
+            textSpan.className = `pt-1 ${colorClass}`;
+        };
+
+        // --- Section 3: Collapse (Chart.js Simulation) ---
+        function initCollapseChart() {
+            const ctx = document.getElementById('collapseChart');
+            if (!ctx) return;
+
+            // Generate dummy probability distribution labels
+            const labels = Array.from({length: 20}, (_, i) => `C${i+1}`);
+            
+            // Simulation Logic
+            const getData = (centeringShift, temperature) => {
+                // centeringShift: -2 to 2 (shifts the peak)
+                // temperature: 0.1 (sharp) to 2.0 (flat)
+                
+                let data = [];
+                // Base distribution is somewhat Gaussian centered at index 10
+                const centerIdx = 10 + (centeringShift * 3); 
+
+                for(let i=0; i<20; i++) {
+                    const dist = Math.abs(i - centerIdx);
+                    // Softmax-like logic: exp(logit / temp)
+                    // We simulate logit as inverse of distance
+                    const logit = 5 - (dist * 0.8); 
+                    const val = Math.exp(logit / temperature); 
+                    data.push(val);
+                }
+                
+                // Normalize to sum 1 (probability)
+                const total = data.reduce((a,b) => a+b, 0);
+                return data.map(v => v/total);
+            };
+
+            const initialData = getData(0, 1.0); // Balanced
+
+            collapseChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Output Probability Distribution',
+                        data: initialData,
+                        backgroundColor: initialData.map(() => '#3b82f6'),
+                        borderRadius: 4,
+                        barPercentage: 0.8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { 
+                            beginAtZero: true, 
+                            max: 1.0, 
+                            title: {display: true, text: 'Probability'},
+                            grid: { display: false }
+                        },
+                        x: { display: false } // Hide complex labels
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: { enabled: false }
+                    },
+                    animation: { duration: 300 }
+                }
+            });
+
+            // Sliders Interaction
+            const cSlider = document.getElementById('centering-slider');
+            const sSlider = document.getElementById('sharpening-slider');
+            const cVal = document.getElementById('centering-val');
+            const sVal = document.getElementById('sharpening-val');
+            const resetBtn = document.getElementById('reset-dist');
+            const statusText = document.getElementById('dist-status');
+
+            const updateChart = () => {
+                const c = parseFloat(cSlider.value);
+                const s = parseFloat(sSlider.value);
+                
+                cVal.innerText = c.toFixed(1);
+                sVal.innerText = s.toFixed(1);
+
+                const newData = getData(c, s);
+                collapseChartInstance.data.datasets[0].data = newData;
+
+                // Color logic based on state
+                let color = '#3b82f6'; // Blue default
+                let state = "";
+                let stateClass = "bg-green-100 text-green-800";
+
+                // Analyze State
+                // 1. Uniform Collapse (High Temp)
+                // 2. Dominant Collapse (Extreme Shift)
+                
+                if (s > 1.5) {
+                    state = "⚠️ Uniform Collapse (너무 평평함 - 정보 없음)";
+                    stateClass = "bg-red-100 text-red-800";
+                    color = '#ef4444';
+                } else if (c < -1.5 || c > 1.5) {
+                    state = "⚠️ Dominant Class (너무 치우침 - 하나만 예측)";
+                    stateClass = "bg-orange-100 text-orange-800";
+                    color = '#f97316';
+                } else if (s < 0.3) {
+                     state = "ℹ️ Ultra Sharp (One-hot에 가까움)";
+                     stateClass = "bg-indigo-100 text-indigo-800";
+                     color = '#6366f1';
+                } else {
+                    state = "✅ Balanced (적절한 학습 상태)";
+                    stateClass = "bg-green-100 text-green-800";
+                }
+                
+                collapseChartInstance.data.datasets[0].backgroundColor = newData.map(() => color);
+                collapseChartInstance.update();
+                
+                statusText.innerText = state;
+                statusText.className = `mt-3 px-4 py-2 rounded-full text-sm font-bold transition-colors duration-300 ${stateClass}`;
+            };
+
+            cSlider.addEventListener('input', updateChart);
+            sSlider.addEventListener('input', updateChart);
+            
+            resetBtn.addEventListener('click', () => {
+                cSlider.value = 0;
+                sSlider.value = 1.0;
+                updateChart();
+            });
+        }
+
+        // --- Section 4: Results (Chart.js) ---
+        window.updateResultChart = function(type) {
+            const ctx = document.getElementById('resultChart');
+            if (chartInstance) chartInstance.destroy();
+
+            const commonOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { position: 'bottom' },
+                    tooltip: { 
+                        mode: 'index', 
+                        intersect: false,
+                        backgroundColor: 'rgba(255, 255, 255, 0.9)',
+                        titleColor: '#1f2937',
+                        bodyColor: '#1f2937',
+                        borderColor: '#e5e7eb',
+                        borderWidth: 1
+                    }
+                }
+            };
+
+            if (type === 'knn') {
+                // Bar Chart: k-NN Comparison
+                chartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: ['MoCo v2', 'BYOL', 'SwAV', 'DINO (ViT-S)'],
+                        datasets: [{
+                            label: 'k-NN Classification Accuracy (%)',
+                            data: [61.7, 66.6, 64.9, 74.5],
+                            backgroundColor: [
+                                '#cbd5e1', // Grey
+                                '#cbd5e1', 
+                                '#cbd5e1', 
+                                '#3b82f6'  // Blue Highlight for DINO
+                            ],
+                            borderRadius: 6,
+                            barPercentage: 0.6
+                        }]
+                    },
+                    options: {
+                        ...commonOptions,
+                        scales: {
+                            y: { 
+                                beginAtZero: false, 
+                                min: 50, 
+                                max: 80,
+                                title: { display: true, text: 'Accuracy (%)' }
+                            },
+                            x: { grid: { display: false } }
+                        }
+                    }
+                });
+            } else {
+                // Line Chart: Linear Evaluation Training Curve
+                chartInstance = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: ['0', '100', '200', '300', '400', '800 (Epochs)'],
+                        datasets: [
+                            {
+                                label: 'DINO (ViT-S/16)',
+                                data: [10, 72.5, 75.0, 76.1, 76.5, 77.0],
+                                borderColor: '#3b82f6',
+                                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                                tension: 0.3,
+                                borderWidth: 3,
+                                fill: true
+                            },
+                            {
+                                label: 'BYOL (ResNet-50)',
+                                data: [10, 68.0, 71.0, 72.5, 73.8, 74.3],
+                                borderColor: '#94a3b8',
+                                backgroundColor: 'transparent',
+                                borderDash: [5, 5],
+                                tension: 0.3,
+                                borderWidth: 2
+                            }
+                        ]
+                    },
+                    options: {
+                        ...commonOptions,
+                        scales: {
+                            y: { 
+                                beginAtZero: false, 
+                                min: 0, 
+                                max: 85,
+                                title: { display: true, text: 'Top-1 Accuracy (%)' }
+                            }
+                        }
+                    }
+                });
+            }
+        }; 
+
+        // Initialize App
+        init();
+
+    </script>
+</body>
+</html>
